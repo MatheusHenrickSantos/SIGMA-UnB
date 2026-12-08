@@ -33,6 +33,8 @@ em `macros/metricas.sql` ([ADR 0010](../adr/0010-camada-semantica-de-metricas-em
 | Área | Conteúdo | Como é produzida |
 |---|---|---|
 | `raw` | Payloads JSONB originais e hashes de estoque, CATMAT e compras | Coletores Python consultam as APIs e inserem diretamente no PostgreSQL |
+| `public` (origem OLTP) | `material`, `almoxarifado`, `estoque_saldo`, `carga_execucao`, `carga_rejeitado` (V1) | Serviço `origem` a partir de `raw.estoque`; publicação `sigma_cdc` (V14) |
+| `dados/lago/` (fora do banco) | Delta Lake sobre Parquet ZSTD: `origem/` (lote), `cdc/mudancas` (changelog), `espelho/` (estado atual) | Serviços `lote_aberto` e `cdc` ([ADR 0002](adr/0002-mecanismo-de-ingestao-e-formato-aberto.md), [lago e CDC](dados-e-pipeline/lago-aberto-e-cdc.md)) |
 | `bronze` | Estoque e CATMAT expandidos e tipados; compras expandidas quando a etapa de compras é executada; seeds de normalização e exceções de qualidade | `dbt build` usa modelos SQL e os CSVs de `seeds/` |
 | `prata` | Materiais identificados, estoque relacionado, hierarquia CATMAT, preços públicos, candidatos e revisões | Modelos dbt e serviço de correspondência |
 | `busca` | Descrições indexadas, vetores, modelo usado e execuções da busca | Serviço Python `semantica` |
@@ -107,6 +109,7 @@ público é calculado a partir dos códigos CATMAT equivalentes vigentes.
 db saudável
   → Flyway (migrações)
   → ingest (inicializa raw, estoque e CATMAT)
+      ├→ origem (raw.estoque → OLTP) → lote_aberto (OLTP → Delta) → cdc (WAL → Delta)
   → transformar (seeds + dbt Bronze e Prata)
   → semantica (busca, vetores e candidatos)
   → compras (API → raw.compras)

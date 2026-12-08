@@ -41,13 +41,16 @@ Um único comando sobe estes serviços, nesta ordem:
 | `db` | PostgreSQL 16 com a extensão pgvector (imagem construída em `db/Dockerfile`). | Não, fica rodando |
 | `migrate` | Flyway: aplica os arquivos `db/migrations/V*.sql` em ordem, a partir do banco vazio. | Sim |
 | `ingest` | Python: baixa o estoque e o catálogo CATMAT e grava no schema `raw`. | Sim |
+| `origem` | Python: popula a origem transacional (OLTP: `public.material`, `almoxarifado`, `estoque_saldo`) a partir de `raw.estoque`, com registro de rejeitados ([lago e CDC](docs/dados-e-pipeline/lago-aberto-e-cdc.md)). | Sim |
+| `lote_aberto` | Python: ingestão em lote da origem para o lago aberto em `dados/lago/origem` (Delta Lake, Parquet ZSTD, partição por ano); regrava só os meses que mudaram ([ADR 0002](docs/adr/0002-mecanismo-de-ingestao-e-formato-aberto.md)). | Sim |
+| `cdc` | Python: captura de mudanças da origem por decodificação lógica (slot `pgoutput`) para `dados/lago/cdc/mudancas` e `dados/lago/espelho` ([ADR 0002](docs/adr/0002-mecanismo-de-ingestao-e-formato-aberto.md)). | Sim |
 | `transformar` | dbt: `raw` → `bronze` → `prata` do estoque e do CATMAT, com os testes de dados (`dbt build`). Compras ficam para o `transformar_ouro`, pois `raw.compras` só é carregada depois. | Sim |
 | `semantica` | Python: calcula embeddings e candidatos; vetores e execuções ficam em `busca`, candidatos e decisões ficam em `prata` ([detalhes](docs/dados-e-pipeline/semantica.md)). | Sim |
 | `compras` | Python: baixa as compras públicas (Compras.gov.br) dos itens CATMAT aprovados e grava em `raw.compras`. | Sim |
 | `transformar_ouro` | dbt: compras (`bronze.compras`, `prata.compra_publica`), snapshot da correspondência (SCD tipo 2) e camada ouro (fato e dimensões). | Sim |
 | `painel` | Streamlit em http://localhost:8501: maiores diferenças entre o preço do estoque e o das compras públicas, por almoxarifado e mês ([camada ouro](docs/dados-e-pipeline/camada-ouro.md)). | Não, fica rodando |
 
-Cada serviço só começa quando o anterior termina com sucesso: `db` → `migrate` → `ingest` → `transformar` → `semantica` → `compras` → `transformar_ouro`. O `painel` lê a camada ouro e fica no ar.
+Cada serviço só começa quando o anterior termina com sucesso: `db` → `migrate` → `ingest` → `transformar` → `semantica` → `compras` → `transformar_ouro` → `exportar`. Em paralelo, depois do `ingest`: `origem` → `lote_aberto` → `cdc`. O `painel` lê a camada ouro e fica no ar.
 
 Para rodar agendado, com retry por etapa e backfill por mês, use a orquestração com Dagster ([orquestração](docs/dados-e-pipeline/orquestracao.md)): `DAGSTER_HOME=$PWD/orquestracao/instancia dagster dev -f orquestracao/definicoes.py`.
 
@@ -142,6 +145,7 @@ Os comandos são os mesmos nos dois sistemas daqui em diante. No terminal, cada 
 2. `db-1 | ... database system is ready to accept connections`
 3. `migrate-1 | ...` — o Flyway lista as migrações aplicadas, e depois `migrate-1 exited with code 0`.
 4. `ingest-1 | ...` — inicializa o schema `raw` e grava as respostas de estoque e CATMAT diretamente no banco.
+   Em paralelo: `origem-1 | 11/2025: ... linhas gravadas`, `lote_aberto-1 | Lote em /app/dados/lago ...` e `cdc-1 | Slot sigma_cdc criado ...` (só na primeira vez) e `CDC: ... mudança(s)`.
 5. `transformar-1 | ...` — executa `dbt deps` e `dbt build`.
 6. `semantica-1 | ...` — calcula embeddings e candidatos CATMAT; na primeira execução baixa o modelo.
 7. `compras-1 | ...` — consulta a API de compras públicas e salva cada código concluído em `raw.compras`; progresso e códigos sem resultados ficam registrados em `raw.compras_coleta`.
@@ -175,10 +179,15 @@ SELECT count(*) FROM raw.catmat;                         -- documentos JSON do c
 SELECT count(*) FROM bronze.estoque;                     -- registros de estoque transformados
 SELECT count(*) FROM prata.material;                      -- materiais normalizados
 SELECT count(*) FROM prata.candidato_catmat;          -- candidatos gerados para revisão
+SELECT count(*) FROM public.estoque_saldo;                -- origem OLTP: saldos por material, almoxarifado e mês
+SELECT motivo, count(*) FROM public.carga_rejeitado GROUP BY 1;  -- linhas recusadas na origem
+SELECT slot_name, confirmed_flush_lsn FROM pg_replication_slots; -- posição do CDC
 SELECT version, description, success
   FROM flyway_schema_history ORDER BY installed_rank;    -- migrações aplicadas (existe após a 1ª)
 \q                                                       -- sai
 ```
+
+**Lago aberto e CDC** — `make lago` (ou `docker compose run --rm cdc ler`) lista as tabelas Delta em `dados/lago/`, com arquivos, linhas e compressão; `make demo-cdc` altera linhas na origem e mostra o efeito no lago.
 
 `raw.estoque` e `raw.catmat` contam documentos JSON; `bronze.estoque` conta registros expandidos. `raw.compras_coleta` mostra os códigos consultados por janela. Para conectar de fora (DBeaver, pgAdmin, VS Code): host `localhost`, porta publicada (por padrão `5432`), banco e usuário `sigma`, senha configurada no `.env`.
 
@@ -194,6 +203,8 @@ SELECT version, description, success
 | Subir tudo do zero                            | `make carga` | primeira carga: ver abaixo |
 | Reimportar o CSV de decisões e refazer a ouro | `make decisoes` | **15 s** (antes: refazer a busca inteira, mais de 10 min) |
 | Baixar só as compras que faltam               | `make compras` | retoma de onde parou |
+| Atualizar a origem OLTP e o lago (lote e CDC)  | `make lago` | segundos |
+| Demonstrar o CDC (altera, captura, desfaz)    | `make demo-cdc` | segundos |
 | Rodar os testes Python                        | `make testes` | ~17 s, num Postgres descartável |
 | Ver o estado dos serviços                     | `make status` | — |
 
@@ -215,10 +226,14 @@ No Windows, use os comandos `docker compose` da tabela seguinte.
 | Medir a busca no conjunto de referência         | `docker compose run --rm semantica python -m semantica.medir_referencia` |
 | Rebaixar e recarregar só as compras             | `docker compose up --build compras transformar_ouro` |
 | Medições do ADR 0005 (exata x HNSW, vetores reais) | `docker compose run --rm semantica python medir_adr0005.py real` |
+| Ler as mudanças da origem e gravar no lago      | `docker compose run --rm cdc` |
+| Acompanhar as mudanças ao vivo                  | `docker compose run --rm cdc cdc --continuo 10` |
+| Conferir o espelho do CDC com a origem          | `docker compose run --rm cdc conferir` |
+| Regravar o lote de meses específicos            | `docker compose run --rm lote_aberto lote --meses 2022-08,2022-09` |
 | Parar (mantém os dados do banco)                | `docker compose down` |
 | **Apagar o banco e recomeçar do zero**          | `docker compose down -v` |
 
-`down -v` apaga o volume do Postgres. Use-o para testar que a plataforma sobe do zero, como numa máquina limpa.
+`down -v` apaga o volume do Postgres. Use-o para testar que a plataforma sobe do zero, como numa máquina limpa. O lago fica em `dados/lago/`, fora do volume: para recomeçar do zero de verdade, apague também essa pasta.
 
 ---
 
@@ -255,7 +270,7 @@ O `.env` está no `.gitignore` e não deve ser versionado.
 
 ```
 SIGMA-UnB/
-├── docker-compose.yml          # sobe db, migrate, ingest, transformar, semantica, compras e transformar_ouro
+├── docker-compose.yml          # sobe db, migrate, ingest, origem, lote_aberto, cdc, transformar, semantica, compras, transformar_ouro, exportar e painel
 ├── .env.example                # modelo de configuração
 ├── codigos/
 │   ├── Dockerfile              # imagem Python usada pelas etapas ingest e dbt
@@ -266,6 +281,8 @@ SIGMA-UnB/
 │   ├── semantica/              # busca semântica: normalização, embeddings, pgvector, busca híbrida, decisões
 │   ├── inserir/                # download do estoque, do CATMAT e das compras públicas
 │   ├── banco_de_dados/         # carga dos arquivos na camada raw
+│   ├── oltp/                   # carga da origem transacional (OLTP) a partir de raw.estoque
+│   ├── aberto/                 # lote e CDC da origem para o lago Delta (imagem própria)
 │   └── validacao_e_cobertura_precos.py # exploração da API de preços públicos
 ├── db/
 │   ├── Dockerfile              # postgres:16-alpine + pgvector
@@ -283,7 +300,7 @@ SIGMA-UnB/
 │   └── index.html              # configuração do Docsify
 ├── modelagem/                  # diagrama ER, modelo relacional e fonte .drawio
 ├── AI-USAGE.md                 # aponta para docs/gestao/ai-usage.md
-└── dados/                      # criado na execução; ignorado pelo git
+└── dados/                      # criado na execução; ignorado pelo git (lago/ é o lago Delta)
 ```
 
 **Convenção das migrações:** `V<número>__<descrição>.sql` (dois sublinhados), por exemplo `V1__esquema_inicial.sql`. Uma migração já aplicada **nunca** é editada — qualquer mudança vira um arquivo novo com o próximo número.
@@ -324,7 +341,10 @@ Rode com `--build` para reconstruir a imagem: `docker compose up --build`.
 | Item | Situação |
 |---|---|
 | Banco PostgreSQL em Docker | ✅ |
-| Migrações versionadas (Flyway) | ✅ V1–V5 (schema histórico `semantica`), V6 (busca técnica e correspondências) e V7 (checkpoint das compras) |
+| Migrações versionadas (Flyway) | ✅ V1–V14: esquema OLTP (V1), busca (V2–V6), checkpoints e cache (V7–V8), acesso e LGPD (V11–V13), publicação do CDC (V14) |
+| Origem transacional (OLTP) populada | ✅ Serviço `origem`: `material`, `almoxarifado`, `estoque_saldo`, `carga_execucao` e `carga_rejeitado` |
+| Ingestão em lote para formato aberto | ✅ Serviço `lote_aberto`: Delta Lake + Parquet ZSTD em `dados/lago/origem`, idempotente por mês ([ADR 0002](docs/adr/0002-mecanismo-de-ingestao-e-formato-aberto.md)) |
+| Captura de mudanças (CDC) | ✅ Serviço `cdc`: decodificação lógica (`pgoutput`) → changelog e espelho em Delta; demonstração com `make demo-cdc` |
 | Ingestão idempotente por hash em `raw.estoque` e `raw.catmat`, seguida da transformação dbt | ✅ |
 | Download do estoque e do CATMAT, transformação dbt e candidatos semânticos | ✅ Integrados ao Compose |
 | Camada ouro: fato com grão declarado, dimensões e SCD tipo 2 da correspondência (dbt snapshot) | ✅ [Camada ouro](docs/dados-e-pipeline/camada-ouro.md), [ADR 0007](docs/adr/0007-modelo-estrela-para-comparacao-de-precos.md) |
@@ -334,8 +354,8 @@ Rode com `--build` para reconstruir a imagem: `docker compose up --build`.
 | Painel analítico | ✅ Serviço `painel` (Streamlit, http://localhost:8501) |
 | Compras públicas dos itens CATMAT aprovados (API Compras.gov.br) | ✅ Serviços `compras` e `transformar_ouro`: `raw.compras` → `bronze.compras` → `prata.compra_publica` |
 | Coleta das APIs sem arquivos locais | ✅ Respostas gravadas diretamente em `raw`; checkpoint de consultas de compras no banco |
-| ADR da E1 ([`docs/adr/adr-1.md`](docs/adr/adr-1.md)) | ✅ |
-| Diário ([`docs/gestao/diario/`](docs/gestao/diario/)) | ✅ |
+| ADRs ([`docs/adr/`](docs/adr/revisao-dos-gatilhos.md)) | ✅ 12 ADRs com opção nula, medição e gatilho; gatilhos revistos em 08/12/2026 |
+| Diário ([`docs/gestao/diario/`](docs/gestao/diario/README.md)) | ✅ semanas 01 a 13 (07 a 13 reconstituídas) e retrospectiva |
 | Registro de uso de IA ([`docs/gestao/ai-usage.md`](docs/gestao/ai-usage.md)) | ✅ |
 | Cotações de lojas online | Fora da pergunta de gestão atual |
 | Candidatos CATMAT por similaridade semântica (pgvector) | ✅ Execução real gerou 23.270 candidatos para 2.327 materiais; revisão e calibração do limiar pendentes ([documentação](docs/dados-e-pipeline/semantica.md)) |

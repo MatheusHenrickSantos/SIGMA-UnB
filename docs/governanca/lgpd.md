@@ -54,3 +54,7 @@ Duas bases anonimizadas podem reidentificar quem nenhuma identificava sozinha. O
 ## Pendências
 
 - Feito em 24/11/2026: a contagem completa achou 11 CPF (gatilho do ADR 0012). O cache de compras e o dump de segurança foram expurgados no mesmo dia (sem ocorrência de fornecedor depois).
+
+## Lago aberto (08/12/2026)
+
+O lago em `dados/lago/` ([ADR 0002](adr/0002-mecanismo-de-ingestao-e-formato-aberto.md)) recebe só a origem do estoque: `material`, `almoxarifado` e `estoque_saldo`, mais o changelog dessas três tabelas. Nenhuma delas tem dado pessoal, e as compras (com ou sem fornecedor) não vão para o lago. O changelog guarda o antes e o depois de cada mudança por tempo indeterminado. Se um dia uma tabela com dado pessoal entrar na publicação `sigma_cdc`, o changelog passa a reter o dado antigo mesmo depois de apagado na origem, e o descarte precisaria de um `DELETE` no Delta seguido de `VACUUM`.
