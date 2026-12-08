@@ -2,7 +2,7 @@
 
 > A estratégia de persistência da coleta de compras foi atualizada pelo [ADR 0009](0009-ingestao-direta-na-raw.md): as respostas agora vão diretamente para a raw e os checkpoints ficam no banco.
 
-- **Status:** proposto (falta a revisão da Squad; as decisões dos agentes ainda não foram conferidas por pessoas)
+- **Status:** aceito (08/12/2026), com o plano de mitigação da seção *Revisão de 08/12/2026*
 - **Data:** 2026-11-10
 - **Decisores:** [a definir pela Squad] — proposta preparada com assistente de IA (ver [Uso de IA](../gestao/ai-usage.md))
 - **Complementa:** [ADR 0005](0005-busca-semantica-com-pgvector.md) (pgvector, modelo e busca exata continuam valendo)
@@ -149,3 +149,19 @@ estoque de 12/2025**.
   20% delas.
 - Ampliar a janela de compras se menos da metade do valor do estoque tiver
   preço público de referência.
+
+## Revisão de 08/12/2026: top-1 abaixo de 70%
+
+**O que disparou.** O top-1 da busca híbrida no conjunto de referência ficou em **59,2%**, abaixo do limiar de 70% do primeiro gatilho. O segundo gatilho (conferência humana alterar mais de 20% das decisões de confiança `baixa`) não pôde ser avaliado: **0 de 2.306** decisões foram conferidas por pessoa.
+
+**Por que a decisão foi mantida.** O gatilho foi escrito para valer *depois da revisão humana*, e essa condição não existe ainda. Os 150 rótulos de referência coincidem em 98,7% com as decisões dos agentes, então o 59,2% mede a busca contra um gabarito que não é independente. Sem uma validação manual externa do catálogo, trocar o método agora (alternativa C, cross-encoder) seria trocar uma medição não confiável por outra igual. Enquanto isso, o risco fica contido no ponto em que a correspondência vira ação: só entram nos alertas do ETL reverso as correspondências de pessoa ou de agente com confiança `alta` ou `media` (`condicao_alerta` em `macros/metricas.sql`, [ADR 0010](adr/0010-camada-semantica-de-metricas-em-macros-dbt.md)).
+
+**Plano de mitigação**, com critério de saída:
+
+| Passo | Critério | Onde |
+|---|---|---|
+| 1. Conferir por pessoas a fila priorizada por valor × confiança | as 100 primeiras linhas da fila | aba *Revisão CATMAT* do painel; `python -m semantica revisar` |
+| 2. Rotular por duas pessoas uma amostra sorteada de 100 materiais, sem ver a decisão do agente | concordância entre as duas ≥ 80%; divergências resolvidas em conjunto | `codigos/semantica/referencia/` |
+| 3. Medir de novo o top-1 contra esse gabarito | `python -m semantica.medir_referencia` | este ADR |
+| 4. Se o top-1 ficar abaixo de 70%, testar o cross-encoder (alternativa C) | top-1 ≥ 70% com tempo da etapa `corresponder` ≤ 30 min | novo ADR |
+| 5. Se a conferência do passo 1 alterar mais de 20% das decisões `baixa`, deixar de usar decisões `baixa` de agente em qualquer métrica | — | `macros/metricas.sql` |

@@ -5,7 +5,7 @@
 > descreve o desenho vigente quando este ADR foi escrito; a camada semântica
 > analítica continua reservada para depois da Ouro.
 
-- **Status:** proposto (falta a revisão da Squad; a medição com vetores reais foi feita em 24/11/2026, ver *Medição com vetores reais*)
+- **Status:** aceito (08/12/2026; a medição com vetores reais foi feita em 24/11/2026, ver *Medição com vetores reais*)
 - **Data:** 2026-11-08
 - **Decisores:** [a definir pela Squad] — proposta preparada com assistente de IA (ver [Uso de IA](../ai-usage.md))
 
@@ -190,7 +190,7 @@ Construção do índice: 76 s para 251 mil vetores. O recall com vetores reais �
 
 ## Gatilho de revisão
 
-1. ~~**Medição com vetores reais**~~ — feita em 24/11/2026 (seção acima). Falta só a revisão da Squad para mudar o status para aceito.
+1. ~~**Medição com vetores reais**~~ — feita em 24/11/2026 (seção acima); status aceito em 08/12/2026.
 2. **Criar o índice HNSW** (nova migração) se a etapa `corresponder` passar de
    **30 min**, se o número de consultas por execução passar de **~10 mil**
    (por exemplo, com as descrições de compras públicas) ou se surgir uma

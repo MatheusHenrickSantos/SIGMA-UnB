@@ -1,6 +1,6 @@
 # 0012 — Minimizar dado pessoal na raw e controlar acesso por papéis com recorte de coluna e de linha
 
-- **Status:** proposto (falta a revisão da Squad)
+- **Status:** aceito (08/12/2026)
 - **Data:** 2026-11-24
 - **Decisores:** [a definir pela Squad] — proposta preparada com assistente de IA (ver [Uso de IA](../gestao/ai-usage.md))
 

@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Status | Aceito |
+| Status | Parcialmente substituído (09/11/2026): a regra hoje é o teste dbt `volume_estoque_mensal`, com exceções em semente (alternativa D) |
 | Data | 19/10/2026 |
 | Entrega | E1 / E2 |
 | Autores | [nomes] |
@@ -81,3 +81,18 @@ A quebra de 11/2022 fica registrada como **mudança de patamar na origem, de cau
 - A UnB explicar a quebra de 11/2022 (pedido via Fala.BR ou contato do dados.unb.br).
 - Um novo aviso de queda aparecer em uma carga futura.
 - Ser confirmado que o portal trunca arquivos (como parece acontecer com empenhos, sempre com 10.000 registros). Nesse caso, a recusa para arquivos suspeitos pode voltar a fazer sentido.
+
+**Limiares (revisão de 08/12/2026):** reabrir se **mais de 1 mês por ano** precisar de exceção em `seeds/excecoes_qualidade.csv` para o teste de volume (hoje: 1 exceção, `PRC 2022-11`, em 39 meses), ou se um arquivo do estoque chegar com **exatamente o mesmo número de linhas em 3 meses seguidos** (sinal de truncamento, como nos empenhos).
+
+## Revisão de 08/12/2026: o que mudou depois desta decisão
+
+O `codigos/carregar.py` foi removido em 09/11/2026, quando a ingestão passou a gravar direto na `raw` ([ADR 0009](adr/0009-ingestao-direta-na-raw.md)). A verificação de volume foi para o dbt como teste de dados (`tests/volume_estoque_mensal.sql`):
+
+- a regra é a mesma (variação de mais de 30% entre meses publicados), mas agora **por almoxarifado** e comparando com o mês publicado anterior, e não com o último aceito, o que evita a recusa em cadeia que motivou este ADR;
+- uma variação nova **derruba o build** (volta a ser recusa), a menos que esteja em `seeds/excecoes_qualidade.csv` com o motivo e a data. Na prática, foi adotada a alternativa D, descartada acima.
+
+**Por que a mudança é aceitável:** o que tornava a recusa inviável era o efeito em cadeia, e ele não existe mais, porque cada mês é comparado com o anterior publicado. A exceção explícita registra a decisão de aceitar uma quebra, com o motivo, em vez de depender de alguém ler um aviso no log, que era a principal desvantagem da alternativa C.
+
+A Squad precisa confirmar esta revisão. Se confirmada, o status passa a "Substituído pelo teste `volume_estoque_mensal` (alternativa D)".
+
+O gatilho "A UnB explicar a quebra de 11/2022" continua aberto: não há registro de pedido via Fala.BR.

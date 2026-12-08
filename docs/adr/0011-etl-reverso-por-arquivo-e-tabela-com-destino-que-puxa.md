@@ -1,6 +1,6 @@
 # 0011 — Devolver os alertas de preço a compras por arquivo CSV e por tabela, com o destino puxando
 
-- **Status:** proposto (falta a revisão da Squad e a confirmação de uso pelo setor de compras)
+- **Status:** aceito (08/12/2026); a confirmação de uso pelo setor de compras continua pendente
 - **Data:** 2026-11-24
 - **Decisores:** [a definir pela Squad] — proposta preparada com assistente de IA (ver [Uso de IA](../gestao/ai-usage.md))
 

@@ -130,3 +130,14 @@ A decisão deve ser reaberta se o volume de snapshots crescer além do previsto,
  previstos pelo projeto. Em outras palavras, a revisão deve ocorrer quando a
  escalabilidade do modelo ou a evolução da fonte demonstrar que a hipótese atual não
  é mais sustentável.
+
+**Limiares (revisão de 08/12/2026).** Os gatilhos acima ganharam número para poderem ser conferidos a cada Entrega:
+
+| Gatilho | Limiar | Como medir | Valor em 08/12/2026 |
+|---|---|---|---|
+| Volume de snapshots | `estoque_saldo` passar de **500 mil linhas** (hoje cerca de 1.000 por mês) | `SELECT count(*) FROM public.estoque_saldo` | 39.191 linhas publicadas (39 meses) |
+| Carga mensal | o `origem` + `lote_aberto` passar de **5 minutos** (meta deste ADR) | tempo dos serviços no `docker compose ps -a` ou no Dagster | lote de 81.075 linhas sintéticas em menos de 2 s ([ADR 0002](adr/0002-mecanismo-de-ingestao-e-formato-aberto.md)) |
+| Consulta interativa | consulta do painel passar de **2 segundos** | `EXPLAIN (ANALYZE)` das consultas em [consultas](dados-e-pipeline/consultas.md) | ver `docs/dados-e-pipeline/consultas.md` |
+| Fonte publicar eventos | o portal passar a publicar movimentações (entradas e saídas), e não só o saldo | página do dataset no dados.unb.br | só saldo mensal |
+
+**Como a decisão foi realizada.** Os "snapshots append-only no destino" estão no lago em Delta Lake ([ADR 0002](adr/0002-mecanismo-de-ingestao-e-formato-aberto.md)). O lote guarda a foto de cada mês (`dados/lago/origem/estoque_saldo`, com o histórico de versões do Delta). O CDC guarda cada mudança de estado com o antes e o depois (`dados/lago/cdc/mudancas`). A retenção é de 7 dias para as versões antigas dos arquivos (`python -m aberto manutencao`, que roda o `VACUUM`); o changelog não é apagado.

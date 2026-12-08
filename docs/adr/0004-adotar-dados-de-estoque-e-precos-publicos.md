@@ -82,3 +82,18 @@ Revisar esta decisão após duas execuções completas do piloto, ou antes se um
 - os dados disponíveis não permitirem verificar unidade ou período em mais da metade dos preços que seriam usados na comparação.
 
 O limiar de 50% é um critério inicial de viabilidade do piloto, não uma afirmação sobre a cobertura atual. Registrar cobertura, falhas e motivos de exclusão em cada execução antes de decidir manter ou rever o escopo.
+
+## Revisão de 08/12/2026: gatilhos disparados e decisão de manter o escopo
+
+| Gatilho | Situação | Evidência |
+|---|---|---|
+| Menos de 50% dos materiais com correspondência **revisada** e preço comparável | Não atendido na definição estrita: 0 de 2.306 correspondências conferidas por pessoa. Com as decisões dos agentes, 1.255 de 2.306 materiais (54%) têm preço público | carga de 10/11; `ouro.resumo_correspondencia` |
+| API do Compras.gov.br falhar em duas execuções completas seguidas | Não disparou | respostas HTTP 429 absorvidas pelas novas tentativas, 0 falhas finais ([ADR 0009](adr/0009-ingestao-direta-na-raw.md)) |
+| Unidade ou período não verificáveis em mais da metade dos preços | **Disparou para a unidade**: o estoque não informa unidade de fornecimento | 5,86% das compras a mais de 10× a mediana (teste `distribuicao_preco_compra_publica`) |
+
+**Decisão: manter o escopo atual para a E4.** Trocar de fonte ou de pergunta a duas semanas do fim exigiria refazer a ingestão, a busca e a camada ouro, e poria em risco o que já está testado e orquestrado. O que muda é como o resultado é apresentado:
+
+- a diferença entre o preço do estoque e a mediana pública é um **sinal para conferência**, não prova de sobrepreço. O painel avisa a limitação de unidade, e os alertas só usam referências robustas e correspondências utilizáveis;
+- a cobertura é sempre mostrada junto do resultado (`cobertura_preco_publico_pct`, `valor_comparavel_pct` em `ouro.metrica_mensal`).
+
+**Reavaliar** depois da conferência humana do [ADR 0006](adr/0006-busca-hibrida-e-decisoes-por-agentes.md) (passos 1 e 2): se menos de 50% da amostra conferida tiver correspondência confirmada e preço comparável, o escopo é reaberto.

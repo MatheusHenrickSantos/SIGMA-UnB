@@ -1,6 +1,6 @@
 # 0010 — Definir as métricas em macros dbt, materializadas numa tabela, em vez de métricas MetricFlow ou SQL em cada consumidor
 
-- **Status:** proposto (falta a revisão da Squad; medição com a carga real feita em 24/11/2026)
+- **Status:** aceito (08/12/2026; medição com a carga real feita em 24/11/2026)
 - **Data:** 2026-11-24
 - **Decisores:** [a definir pela Squad] — proposta preparada com assistente de IA (ver [Uso de IA](../gestao/ai-usage.md))
 
@@ -67,4 +67,4 @@ Escolhemos C: métricas em `macros/metricas.sql`, materializadas em `ouro.metric
 - Migrar para MetricFlow (alternativa B) se o painel precisar de uma dimensão que não está materializada em **mais de 3 perguntas por semestre**, ou se as métricas passarem de **25**.
 - Reavaliar a materialização se `metrica_mensal` levar mais de **60 s** para construir ou o fato passar de **5 milhões de linhas**.
 - Reabrir se o teste de consistência falhar por **duas cargas seguidas** (as definições passaram a divergir apesar da camada).
-- ~~Registrar a medição com a carga real~~ (feita em 24/11/2026); falta a revisão da Squad para mudar o status para aceito.
+- ~~Registrar a medição com a carga real~~ (feita em 24/11/2026); status aceito em 08/12/2026.

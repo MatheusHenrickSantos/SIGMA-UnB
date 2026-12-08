@@ -1,6 +1,6 @@
 # 0007 — Modelar a camada analítica como estrela, com grão mensal por material e almoxarifado, em dbt orquestrado pelo Dagster
 
-- **Status:** proposto (falta a revisão da Squad)
+- **Status:** aceito (08/12/2026)
 - **Data:** 2026-11-10
 - **Decisores:** [a definir pela Squad] — proposta preparada com assistente de IA (ver [Uso de IA](../gestao/ai-usage.md))
 
@@ -101,3 +101,15 @@ ponderada, e da linha com preço zero, excluída.
 - Reavaliar o grão se a pergunta passar a exigir o preço de cada compra (ex.:
   dispersão por fornecedor).
 - Reavaliar a orquestração se o pipeline passar a rodar mais de uma vez por dia.
+
+## Revisão de 08/12/2026: grão mensal sem o fornecedor
+
+**O conflito.** O backlog original (RF-03) pedia os fornecedores que concentram as compras de cada material, e o segundo gatilho deste ADR previa rever o grão se a pergunta exigisse o preço de cada compra. Em 24/11 o [ADR 0012](adr/0012-governanca-lgpd-e-controle-de-acesso.md) passou a remover `niFornecedor` e `nomeFornecedor` na gravação de `raw.compras`, depois de a contagem completa achar 11 CPF em 41.522 compras. A informação deixou de existir na origem analítica.
+
+**Resolução adotada.** O grão do fato continua **material × almoxarifado × mês**, e a comparação não depende do fornecedor:
+
+- a referência pública é a mediana do preço unitário das compras do item CATMAT na janela (`preco_publico_mediano`), um agregado por código que não usa a identificação de quem vendeu;
+- a dispersão que o fornecedor serviria para explicar é tratada pelo número de compras por referência: a métrica `referencia_com_poucas_compras_pct` e a regra de referência robusta, que só gera alerta com compras suficientes (`materiais_referencia_robusta`, `condicao_alerta`);
+- a pergunta de gestão vigente (README e página inicial) não pergunta por fornecedor. O RF-03 foi marcado como fora do escopo no backlog.
+
+**Se a pergunta voltar a exigir fornecedor:** guardar só o CNPJ de pessoa jurídica (14 dígitos), descartando CPF na gravação, numa tabela separada sem concessão aos papéis de consumo, como prevê o gatilho do ADR 0012. Nesse caso o grão passa a ser **compra** e este ADR é reaberto.
