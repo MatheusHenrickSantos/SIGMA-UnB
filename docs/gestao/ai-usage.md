@@ -18,7 +18,7 @@ tradução. Registre o que produziu artefato ou mudou uma decisão.
 
 ## Entradas
 
-### 2026-09-12 — [o que estava sendo feito]
+### 2026-09-12 — script de download dos datasets do dados.unb.br
 
 - **Ferramenta:** [Claude, opus 5.5]
 - **Onde:** [codigos/baixar_dados.py]
@@ -27,7 +27,7 @@ tradução. Registre o que produziu artefato ou mudou uma decisão.
 - **Como foi verificado:** [Testamos nas nossas máquinas para ver se as instruções funcionavam]
 - **Quem revisou:** [Samara Letícia]
 
-### 2026-09-28 — [o que estava sendo feito]
+### 2026-09-28 — README com as instruções do Docker
 
 - **Ferramenta:** [Claude, opus 5.5]
 - **Onde:** [README.md]
@@ -75,7 +75,7 @@ o hábito de rodar um comando por vez e salvar saídas em arquivo (> medicao.txt
 - **Ferramenta:** Claude (modelo configurado: claude-opus-5-5), em modo agente, num ambiente de nuvem com cópia do repositório; os commits da branch `busca-semantica-catmat` foram feitos pelo agente com a autoria de quem pediu
 - **Onde:** `db/Dockerfile`, migrações Flyway, `codigos/semantica/`, `codigos/medir_adr0005.py`, `codigos/validacao_e_cobertura_precos.py`, `docker-compose.yml`, `.env.example`, `codigos/requirements.txt`, `testes/`, `docs/dados-e-pipeline/semantica.md`, ADRs 0005–0008 e README
 - **O que foi pedido:** avaliar o repositório e implementar, em commits incrementais, a normalização das descrições, os embeddings, o armazenamento e a busca por cosseno no PostgreSQL com pgvector, a integração com raw/bronze/prata (branch `configuracao_do_dbt`) e com o Docker Compose, com testes e documentação
-- **O que foi aproveitado:** [a preencher pela Squad depois da revisão do PR]
+- **O que foi aproveitado:** a imagem do banco com pgvector, as migrações V2 e V3, o pacote `codigos/semantica/` (normalização, embeddings e busca por cosseno), `medir_adr0005.py`, o ADR 0005 e a documentação da busca. Tudo entrou na `main` em 08/11 e foi a base da busca híbrida de 10/11.
 - **Como foi verificado:** pelo agente, no ambiente dele: 143 testes automatizados (PostgreSQL 16 + pgvector 0.8.7 compilado localmente), incluindo a normalização sobre as 2.327 descrições reais de `seeds/materiais_normalizados.csv` (que revelou e levou a corrigir um erro com entidades HTML em maiúsculas); fluxo raw → dbt build → `python -m semantica` sobre a amostra escrita à mão; teste da biblioteca sentence-transformers real com um modelo de pesos aleatórios (o modelo real não pôde ser baixado); medições do ADR 0005 com vetores aleatórios no volume do domínio (que levaram a trocar o índice HNSW pela busca exata). **Não verificado:** build das imagens Docker, execução com o modelo real e com os dados reais, qualidade dos candidatos
 - **Quem revisou:** [pendente]
 
@@ -85,7 +85,7 @@ o hábito de rodar um comando por vez e salvar saídas em arquivo (> medicao.txt
 - **Onde:** `db/migrations/V4__semantica_busca_hibrida.sql` e `V5__semantica_revisao_por_material.sql`, `codigos/semantica/` (`reordenacao.py`, `decisoes.py`, `medir_referencia.py`, `decisoes/`, `referencia/`, ajustes em `correspondencia.py`, `fontes.py` e `__main__.py`), `codigos/inserir/baixar_compras.py`, `codigos/inserir/baixar_catalogo_catmat.py` (novas tentativas), `codigos/banco_de_dados/inserir_dados_na_camada_raw.py`, `models/` (compras), `dbt_project.yml`, `docker-compose.yml`, `testes/`, ADR 0006 e documentação
 - **O que foi pedido:** levar para a estrutura da `main` (depois do PR #11) o trabalho da branch local `feature/banco-vetorial-pgvector`: reordenação híbrida com rapidfuzz, as decisões de correspondência e a ingestão das compras públicas nas camadas raw, bronze e prata
 - **Decisões de correspondência:** os 2.394 materiais da carga anterior foram decididos por agentes Claude Sonnet em lotes de ~100, com os candidatos da busca híbrida; cada lote tinha ~6 materiais do conjunto de referência (150 materiais rotulados pelo Claude Opus, com 7 rótulos corrigidos após inspeção) escondidos como controle. Concordância de 80% (119/149). As decisões foram convertidas para a chave da Prata nova (`descricao_normalizada`), resultando em 2.306 materiais; materiais que a normalização uniu tiveram os códigos somados
-- **O que foi aproveitado:** [a preencher pela Squad depois da revisão do PR]
+- **O que foi aproveitado:** a reordenação híbrida, a importação das 2.306 decisões, a coleta de compras nas camadas raw, bronze e prata e o ADR 0006 (commits `43afc8a`, `34848a3` e `fc2b4f8`, na `main` em 10/11). As decisões dos agentes continuam sem conferência humana (plano do ADR 0006).
 - **Como foi verificado:** 174 testes automatizados com PostgreSQL + pgvector (os 143 anteriores, 3 ajustados para fixar o método por cosseno, e 31 novos); cadeia completa do `docker compose` num banco vazio com dados reais (CATMAT completo, modelo real): dbt 79/79 e 14/14, busca híbrida em 2.306 materiais, importação das 2.306 decisões sem recusa, 41.514 compras na Prata; medição no conjunto de referência (`python -m semantica.medir_referencia`).
 - **Quem revisou:** Magno Luiz
 
@@ -95,7 +95,7 @@ o hábito de rodar um comando por vez e salvar saídas em arquivo (> medicao.txt
 - **Ferramenta:** Claude Code (claude-sonnet-5-5), em modo agente na máquina de magnluiz
 - **Onde:** `docker-compose.yml` e `codigos/semantica/` (`validacao.py`, `__main__.py`), `macros/metricas.sql`, `models/ouro/` (`qualidade_dados`, `resumo_correspondencia`, `metrica_mensal`, `catalogo_metrica`), `models/reverso/`, `db/migrations/V11` e `V12`, `codigos/reverso/`, `codigos/gerar_catalogo.py`, `painel/`, `docs/governanca/`, `docs/adr/0010` a `0012` e `revisao-dos-gatilhos.md`, `docs/gestao/diario/retrospectiva-e4.md`
 - **O que foi pedido:** revisar a camada semântica e a ordem do pipeline, analisar a confiabilidade dos dados, expandir o painel com a paleta da UnB e preparar a E4 (camada de métricas, ETL reverso, catálogo e linhagem, LGPD, controle de acesso, ADRs e retrospectiva)
-- **O que foi aproveitado:** [a preencher pela Squad depois da revisão]
+- **O que foi aproveitado:** a camada de métricas, o ETL reverso, as migrações V11 a V13, o catálogo gerado, as páginas de governança, o painel com a paleta da UnB, os ADRs 0010 a 0012, a revisão dos gatilhos e o rascunho da retrospectiva (merge do PR #18, 24 e 25/11). As medições dos ADRs 0005, 0010 e 0011 foram refeitas com a carga real em 24/11 (`df5703b`).
 - **Como foi verificado:** dbt `build` num PostgreSQL local com o estoque real (39 arquivos) e compras e correspondências **sintéticas** (só para exercitar o painel); testes de acesso com usuários do banco; teste do painel na imagem Docker. Medição de fornecedor na API pública (60 códigos). A análise de confiabilidade do estoque usa os arquivos reais; a de compras e correspondência não foi medida com a carga real nesta rodada. Os textos de LGPD e dos ADRs são rascunhos que a Squad precisa validar
 - **Quem revisou:** [pendente]
 
@@ -106,6 +106,15 @@ o hábito de rodar um comando por vez e salvar saídas em arquivo (> medicao.txt
 - **O que foi pedido:** reconciliar o dicionário com as migrações V7 a V13 e com as tabelas reais da E4; corrigir `prata.material`; incluir `raw.compras_coleta`, `raw.catmat_coleta` e as seeds; registrar a minimização de dados do fornecedor em `raw.compras`; remover a duplicação de `candidato_catmat`; agrupar o que pertence à camada de busca e mover candidatos, decisões e visões para a seção da camada Prata; numerar e organizar todas as tabelas pelas camadas; padronizar setas e autores das seções HTML.
 - **O que foi aproveitado:** os ajustes foram aplicados ao dicionário, com 40 tabelas numeradas consecutivamente de 1 a 40. Foram mantidas as seções `raw`, `bronze`, `prata`, `busca`, `ouro` e `reverso`; `prata.candidato_catmat` ficou na Prata, sem uma duplicação reservada fora da sequência. Também foram descritas as seeds `materiais_normalizados`, `excecoes_qualidade` e `acesso_almoxarifado`, as tabelas de métricas e qualidade da Ouro e as tabelas do ETL reverso.
 - **Como foi verificado:** conferência das migrações e das tabelas reais com o PostgreSQL; busca por referências antigas e duplicadas no dicionário; conferência das seções de HTML, das setas e dos autores; validação de que não havia números de tabela repetidos, com intervalo consecutivo de 1 a 40; `git diff --check` sem erros de whitespace.
+- **Quem revisou:** [pendente]
+
+### 2026-12-08 — levantamento de pendências; origem OLTP, lote e CDC para Delta Lake; documentação
+
+- **Ferramenta:** Claude (claude-opus-5-5), em modo agente no app Claude, com acesso à pasta do repositório no computador de quem pediu e a uma cópia do repositório num ambiente de nuvem para testar
+- **Onde:** `codigos/oltp/`, `codigos/aberto/` (novo), `db/migrations/V14__publicacao_cdc_da_origem.sql`, `docker-compose.yml` (serviços `origem`, `lote_aberto`, `cdc`; `wal_level=logical` no `db`), `Makefile`, `.env.example`, `orquestracao/definicoes.py`, `testes/teste_cdc_e_lote_aberto.py`; documentação: ADRs 0002 (preenchido), 0003, 0008, 0009 e 1, `revisao-dos-gatilhos.md`, `docs/dados-e-pipeline/lago-aberto-e-cdc.md`, diário das semanas 07 a 13 (reconstituído), retrospectiva, backlog, README, `AI-USAGE.md` e `docs/diario/` na raiz
+- **O que foi pedido:** verificar as pendências do projeto contra os requisitos do Projeto Integrado e, em seguida, fechar as que não dependem de decisão da Squad. A Squad escolheu: implementar o CDC "enxuto" (decodificação lógica nativa + Delta Lake, sem Debezium), não integrar a branch `dashboard` agora e corrigir a documentação sem commit
+- **O que foi aproveitado:** o código, as migrações e a documentação listados em *Onde*; as decisões dos ADRs (status e gatilhos de 0004, 0006 e 0007) e o descarte da branch `dashboard` foram tomados pela Squad.
+- **Como foi verificado:** no ambiente de nuvem, com PostgreSQL 16 local (`wal_level=logical`) e as migrações V1 a V14: carga da origem com a amostra de `testes/dados/amostra` (idempotente; rejeição de preço negativo e material vazio); lote (2ª execução sem gravar; mês atrasado gravado sozinho); CDC com queda simulada (4 mudanças relidas, 0 duplicadas) e `conferir` (espelho igual à origem linha a linha); volume sintético de 81.075 linhas para as medições do ADR 0002; 11 testes novos passando; a suíte existente com as mesmas 18 falhas antes e depois da V14 (falhas do ambiente: pgvector 0.6 e sem PyTorch); definições do Dagster carregadas. **Não verificado:** build das imagens Docker e `docker compose up` (o ambiente não alcança o Docker Hub nem o dados.unb.br), execução com a carga real. As semanas 07 a 13 do diário foram reconstituídas do histórico do git e trazem o aviso no topo
 - **Quem revisou:** [pendente]
 
 ### AAAA-MM-DD — [o que estava sendo feito]

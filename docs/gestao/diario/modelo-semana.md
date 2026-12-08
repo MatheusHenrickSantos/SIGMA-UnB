@@ -1,6 +1,6 @@
 # Semana XX — [tema da semana]
 
-> Copie este arquivo como `semana-01.md`, `semana-02.md`, … e adicione cada um ao `_sidebar.md`.
+> Modelo, não é um registro. Copie como `semana-NN.md` e adicione a linha no `README.md` do diário.
 
 **Período:** DD/MM/AAAA a DD/MM/AAAA
 **Entrega relacionada:** E1 | E2 | E3

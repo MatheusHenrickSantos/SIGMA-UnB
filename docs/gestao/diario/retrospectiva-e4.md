@@ -10,7 +10,7 @@ Segue o formato do [diário de bordo](gestao/diario-de-bordo.md): o que foi medi
 | Entrega | Etapa do ciclo | O que ficou de pé | Onde está |
 |---|---|---|---|
 | E1 | Fonte e modelagem transacional | Tema (estoque da UnB + preços públicos, ADR 4), modelo ER/relacional, esquema OLTP (V1) | `docs/modelagem/`, `db/migrations/V1` |
-| E2 | Ingestão em lote e captura de mudanças | Carga do estoque (39 meses), ADR 0003; CDC e Delta Lake **só na branch `e2-entrega`** | `docs/dados-e-pipeline/caracterizacao-da-carga.md` |
+| E2 | Ingestão em lote e captura de mudanças | Carga do estoque (39 meses), ADR 0003; CDC e Delta Lake ficaram na branch `e2-entrega` e só entraram na `main` em 08/12 (reimplementados; ADR 0002) | `docs/dados-e-pipeline/caracterizacao-da-carga.md`, `docs/dados-e-pipeline/lago-aberto-e-cdc.md` |
 | E3 | Camada analítica transformada, testada e orquestrada | raw → bronze → prata → ouro com dbt, testes de volume/distribuição, busca semântica, snapshot SCD 2, Dagster, painel | `models/`, `tests/`, `orquestracao/`, `painel/` |
 | E4 | Disponibilização e governança | Camada de métricas, ETL reverso, catálogo e linhagem, LGPD, acesso por papéis | `macros/metricas.sql`, `models/reverso/`, `docs/governanca/` |
 
@@ -21,7 +21,7 @@ Segue o formato do [diário de bordo](gestao/diario-de-bordo.md): o que foi medi
 - **Cobertura:** 54% dos materiais e 50,9% do valor do estoque com preço público (carga de 10/11).
 - **Camada de métricas:** 13 métricas, 1 definição cada (antes 3 lugares); ler um mês: 0,085 ms contra 2,7 ms recalculando; construir: 2,7 s.
 - **LGPD:** a amostra de 60 códigos (408 compras) só tinha CNPJ, mas a contagem nas 41.522 compras reais achou 11 CPF; o gatilho do ADR 0012 disparou. O JSON bruto trazia o fornecedor, que a análise não usa, e a V12 o remove da raw.
-- **ADRs:** 12 no portfólio, 4 de 7 na `main` ainda "propostos"; ver [revisão dos gatilhos](adr/revisao-dos-gatilhos.md).
+- **ADRs:** 12 no portfólio. Em 24/11, 4 de 7 na `main` ainda estavam "propostos"; em 08/12 todos passaram a aceito (0003 parcialmente substituído). Ver [revisão dos gatilhos](adr/revisao-dos-gatilhos.md).
 
 ## O que surpreendeu
 
@@ -58,17 +58,20 @@ Veja o quadro completo em [Revisão dos gatilhos](adr/revisao-dos-gatilhos.md). 
 
 - **Começar a governança antes.** LGPD, acesso e linhagem dependem de decisões da raw: o fornecedor ficou lá sem decisão explícita, e a minimização de agora é irreversível. Decidir na E3 evitaria isso.
 - **Rotular uma amostra por pessoas na E3**, não por IA. Sem isso, os gatilhos do 0006 não são avaliáveis e a correspondência fica em "palpite revisado por palpite".
-- **Um ADR por decisão, no dia, com a medição.** Hoje 0005, 0006 e 0007 seguem "propostos" e 0008 e 0009 não têm opção nula, medição nem gatilho.
+- **Um ADR por decisão, no dia, com a medição.** Em 24/11, 0005, 0006 e 0007 seguiam "propostos", e 0008 e 0009 não tinham opção nula, medição nem gatilho (corrigido em 08/12).
 - **Reconstruir o banco do zero a cada mudança de normalização ou de semente, e fazer `--full-refresh` de `prata.material`.** Modelos incrementais que atribuem códigos sequenciais mascaram divergência: o banco "verde" estava incompleto.
 - **Chavear decisões e exceções por texto normalizado, nunca por código sequencial**, ou versionar o mapeamento original → normalizado junto da decisão.
 - **Integrar a `e2-entrega` ou descartá-la com um ADR**, em vez de deixá-la como branch paralela por um mês.
 
 ## Pendências
 
-- [ ] Revisão da Squad dos ADRs 0005, 0006, 0007, 0010, 0011 e 0012 (mudar de "proposto") — [a definir]
-- [ ] Conferir por pessoas as correspondências de confiança baixa e de maior valor — [a definir]
-- [ ] Preencher ou marcar como substituído o ADR 0002; completar 0008 e 0009 — [a definir]
+- [x] ADRs 0002, 0005, 0006, 0007, 0010, 0011 e 0012 aceitos; decisões dos gatilhos de 0004, 0006 e 0007 registradas (08/12/2026)
+- [ ] Conferir por pessoas as correspondências de confiança baixa e de maior valor (plano do ADR 0006, passos 1 e 2)
+- [x] Preencher o ADR 0002; completar 0008 e 0009 (08/12/2026, rascunho a revisar)
 - [x] Painel conectado como `sigma_painel_app` (V13), testado.
 - [x] Cache de compras e dump de segurança expurgados do fornecedor (24/11/2026); o dump com o dado foi apagado.
-- [ ] Combinar com compras um retorno do alerta (conferido, descartado, renegociado) — [a definir]
-- [ ] Integrar a branch `feat/prata-correspondencias-busca-tecnica` com as desta rodada (conflito conhecido em `models/fontes.yml`; as fontes do dbt passam de `semantica` para `busca` e `prata`) — [a definir]
+- [ ] Combinar com compras um retorno do alerta (conferido, descartado, renegociado)
+- [x] Integrar a branch `feat/prata-correspondencias-busca-tecnica` (merge `86a9181`, 24/11; nenhum commit dela fora da `main`)
+- [x] CDC e formato aberto na `main` (08/12/2026): origem OLTP populada, lote e CDC para Delta Lake, ADR 0002. A `e2-entrega` não existe mais no remoto
+- [ ] Criar a tag `e4` e testar a subida do zero num clone limpo
+- [x] Branch `dashboard` (Phoenix) descartada da `main` em 08/12: a V11 dela colide com a V11 da `main` e apaga a origem OLTP (motivos no [backlog](gestao/backlog.md))
