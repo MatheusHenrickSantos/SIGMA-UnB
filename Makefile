@@ -5,7 +5,7 @@ COMPOSE ?= docker compose
 ARQ_DECISOES ?= semantica/decisoes/decisoes_agentes.csv
 
 .DEFAULT_GOAL := ajuda
-.PHONY: ajuda setup carga ouro compras decisoes exportar painel testes status parar
+.PHONY: ajuda setup carga ouro compras decisoes exportar painel lago cdc demo-cdc testes status parar
 
 ajuda:  ## lista os comandos
 	@grep -E '^[a-z_]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
@@ -37,6 +37,19 @@ decisoes:  ## reimporta o CSV de decisões e refaz ouro, SEM refazer a busca (mi
 exportar:  ## regrava o CSV de alertas em dados/saida
 	$(COMPOSE) run --build --rm --no-deps exportar
 
+lago:  ## atualiza a origem OLTP e o lago aberto (lote e CDC) e mostra o que há nele
+	$(COMPOSE) run --build --rm --no-deps origem
+	$(COMPOSE) run --build --rm --no-deps lote_aberto
+	$(COMPOSE) run --build --rm --no-deps cdc
+	$(COMPOSE) run --rm --no-deps cdc ler
+
+cdc:  ## lê as mudanças da origem e grava no lago (changelog e espelho)
+	$(COMPOSE) run --build --rm --no-deps cdc
+
+demo-cdc:  ## altera linhas na origem, mostra o efeito no lago e desfaz
+	$(COMPOSE) run --build --rm --no-deps cdc demonstrar
+	$(COMPOSE) run --rm --no-deps cdc conferir
+
 painel:  ## sobe só o painel e mostra o endereço
 	$(COMPOSE) up -d --build painel
 	@echo "Painel em http://localhost:$$(grep -s '^PORTA_DO_PAINEL=' .env | cut -d= -f2 | grep . || echo 8501)"
@@ -44,12 +57,12 @@ painel:  ## sobe só o painel e mostra o endereço
 testes:  ## roda os testes Python num Postgres descartável (não toca no banco do projeto)
 	@$(COMPOSE) build -q semantica
 	@docker network create sigma-testes >/dev/null 2>&1 || true
-	@docker run -d --rm --name sigma-pgtestes --network sigma-testes -e POSTGRES_USER=sigma -e POSTGRES_PASSWORD=sigma sigma-unb/postgres-pgvector:16 >/dev/null
+	@docker run -d --rm --name sigma-pgtestes --network sigma-testes -e POSTGRES_USER=sigma -e POSTGRES_PASSWORD=sigma sigma-unb/postgres-pgvector:16 postgres -c wal_level=logical >/dev/null
 	@until docker exec sigma-pgtestes pg_isready -U sigma -q; do sleep 1; done
 	@docker run --rm --network sigma-testes -v "$(CURDIR)":/projeto -v /dev/null:/projeto/.env:ro -w /projeto \
 	  -e SIGMA_TESTES_BANCO="host=sigma-pgtestes port=5432 user=sigma password=sigma dbname=postgres" \
 	  $$($(COMPOSE) config --images | grep semantica) \
-	  sh -c "pip install -q pytest python-dotenv requests >/dev/null 2>&1; python -m pytest testes -q --no-header -p no:cacheprovider"; \
+	  sh -c "pip install -q pytest python-dotenv requests deltalake==1.7.0 pyarrow==26.0.1 >/dev/null 2>&1; python -m pytest testes -q --no-header -p no:cacheprovider"; \
 	  rc=$$?; docker stop sigma-pgtestes >/dev/null; exit $$rc
 
 status:  ## mostra o estado de cada serviço

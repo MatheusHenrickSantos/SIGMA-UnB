@@ -17,6 +17,13 @@
 #   7. transformar_ouro — dbt: compras (bronze, prata), snapshot SCD 2, camada ouro e ETL reverso
 #   8. exportar    — CSV de alertas de preço para o setor de compras (dados/saida)
 #
+# Em paralelo, depois do ingest (ADR 0002):
+#   origem      — popula a origem OLTP (public.material, almoxarifado, estoque_saldo)
+#                 a partir de raw.estoque
+#   lote_aberto — ingestão em lote: origem -> dados/lago/origem (Delta Lake, Parquet ZSTD)
+#   cdc         — captura de mudanças por decodificação lógica: origem ->
+#                 dados/lago/cdc/mudancas (changelog) e dados/lago/espelho (estado atual)
+#
 # Só o db fica rodando; os outros terminam (Exited 0) e o seguinte começa.
 # O semantica baixa o modelo de linguagem (~0,5 GB) na primeira vez e guarda
 # no volume `modelos`; ver docs/dados-e-pipeline/semantica.md.
@@ -42,7 +49,23 @@ services:
     image: sigma-unb/postgres-pgvector:16
     restart: unless-stopped
     # Registra conexões e desconexões: sem isso não há como saber quem acessou o banco.
-    command: ["postgres", "-c", "log_connections=on", "-c", "log_disconnections=on"]
+    # wal_level=logical: o CDC lê as mudanças do WAL (ADR 0002). max_slot_wal_keep_size
+    # limita o WAL retido se o serviço cdc ficar parado: o slot é invalidado em vez de
+    # encher o disco (aí `python -m aberto cdc --remover` e o próximo cdc refaz o espelho).
+    command:
+      - postgres
+      - -c
+      - log_connections=on
+      - -c
+      - log_disconnections=on
+      - -c
+      - wal_level=logical
+      - -c
+      - max_replication_slots=4
+      - -c
+      - max_wal_senders=4
+      - -c
+      - max_slot_wal_keep_size=${CDC_WAL_MAXIMO:-1GB}
     environment:
       POSTGRES_DB: ${NOME_DO_BANCO:-sigma}
       POSTGRES_USER: ${USUARIO_DO_BANCO:-sigma}
@@ -106,6 +129,50 @@ services:
         && python codigos/inserir/baixar_catalogo_catmat.py
         --paralelismo "$$CATMAT_PARALELISMO" --validade-dias "$$CATMAT_VALIDADE_DIAS"
         $${CATMAT_MAX_PAGINAS:+--max-paginas $$CATMAT_MAX_PAGINAS}
+
+  # Origem transacional (OLTP): popula material, almoxarifado e estoque_saldo a partir de
+  # raw.estoque. Idempotente (arquivo já carregado é pulado); linhas inválidas vão para
+  # carga_rejeitado. Ver codigos/oltp/carregar_origem.py.
+  origem:
+    build:
+      context: ./codigos
+    depends_on:
+      ingest:
+        condition: service_completed_successfully
+    working_dir: /app
+    environment:
+      <<: *conexao-banco
+      PYTHONUNBUFFERED: "1"
+    command: ["python", "-m", "codigos.oltp.carregar_origem"]
+
+  # Ingestão em lote da origem para o lago aberto (Delta Lake sobre Parquet ZSTD), em
+  # dados/lago/origem. Grava só os meses que mudaram; reprocessar não muda o resultado.
+  lote_aberto:
+    build:
+      context: ./codigos
+      dockerfile: aberto/Dockerfile
+    depends_on:
+      origem:
+        condition: service_completed_successfully
+    environment: *conexao-banco
+    volumes:
+      - ./dados:/app/dados
+    command: ["lote"]
+
+  # Captura de mudanças (CDC) da origem por decodificação lógica (pgoutput), em
+  # dados/lago/cdc e dados/lago/espelho. Lê o que houver e termina; o Dagster roda de
+  # hora em hora. Para acompanhar ao vivo: docker compose run --rm cdc cdc --continuo 10
+  cdc:
+    build:
+      context: ./codigos
+      dockerfile: aberto/Dockerfile
+    depends_on:
+      lote_aberto:
+        condition: service_completed_successfully
+    environment: *conexao-banco
+    volumes:
+      - ./dados:/app/dados
+    command: ["cdc"]
 
   # Bronze e Prata do estoque e do CATMAT (dbt). As compras (compras_bronze e o que
   # depende dela) ficam de fora: raw.compras só é carregada no serviço `compras`,

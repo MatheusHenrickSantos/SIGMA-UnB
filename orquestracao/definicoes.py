@@ -8,8 +8,12 @@ sendo a forma de rodar cada etapa e de subir tudo sem agenda.
 Jobs:
 
 - pipeline_mensal: db -> migrate -> ingest -> transformar -> semantica ->
-  compras -> transformar_ouro -> exportar_alertas. Agendado todo dia 20, 06:00 (America/Sao_Paulo):
-  o portal publica o estoque do mês no mês seguinte e o SLA é de 45 dias.
+  compras -> transformar_ouro -> exportar_alertas, e, em paralelo depois do
+  ingest, origem -> lote_aberto -> cdc (origem OLTP e lago Delta, ADR 0002).
+  Agendado todo dia 20, 06:00 (America/Sao_Paulo): o portal publica o estoque
+  do mês no mês seguinte e o SLA é de 45 dias.
+- capturar_mudancas: só o cdc, de hora em hora (mudanças feitas na origem fora
+  da carga mensal chegam ao lago em até 1 h).
 - recarga_mensal: particionado por mês de referência do estoque (06/2021 a
   12/2025). Para a partição M: grava em raw.estoque o arquivo do mês M (se
   faltar), refaz bronze/prata e recalcula SÓ o mês M do fato
@@ -100,14 +104,24 @@ buscar_correspondencias = etapa("buscar_correspondencias", "run", "--rm", "--no-
 baixar_compras = etapa("baixar_compras", "run", "--rm", "--no-deps", "compras")
 transformar_ouro = etapa("transformar_ouro", "run", "--rm", "--no-deps", "transformar_ouro")
 exportar_alertas = etapa("exportar_alertas", "run", "--rm", "--no-deps", "exportar")
+carregar_origem = etapa("carregar_origem", "run", "--rm", "--no-deps", "origem")
+ingerir_lote_aberto = etapa("ingerir_lote_aberto", "run", "--rm", "--no-deps", "lote_aberto")
+capturar_mudancas = etapa("capturar_mudancas", "run", "--rm", "--no-deps", "cdc")
 
 
 @job(description="Carga mensal completa: estoque, CATMAT, correspondências, compras e camada ouro.",
      tags=TAG_DBT)
 def pipeline_mensal():
+    ingerido = ingerir(migrar(subir_banco()))
+    capturar_mudancas(ingerir_lote_aberto(carregar_origem(ingerido)))
     exportar_alertas(
-        transformar_ouro(baixar_compras(buscar_correspondencias(transformar(ingerir(migrar(subir_banco()))))))
+        transformar_ouro(baixar_compras(buscar_correspondencias(transformar(ingerido))))
     )
+
+
+@job(description="CDC: mudanças da origem OLTP para o lago Delta (changelog e espelho).")
+def capturar_mudancas_job():
+    capturar_mudancas.alias("capturar_mudancas_agendado")(subir_banco.alias("garantir_banco")())
 
 
 # --- Backfill por mês ----------------------------------------------------------
@@ -150,7 +164,10 @@ def recalcular_fato_do_mes(context: OpExecutionContext) -> None:
 @job(partitions_def=PARTICOES, tags=TAG_DBT,
      description="Backfill de um mês de estoque: raw do mês, bronze/prata e o mês no fato.")
 def recarga_mensal():
-    recalcular_fato_do_mes(refazer_bronze_prata(carregar_estoque_do_mes()))
+    carregado = carregar_estoque_do_mes()
+    # o lote detecta sozinho o mês novo ou republicado e grava só ele (ADR 0002)
+    ingerir_lote_aberto.alias("lote_aberto_do_mes")(carregar_origem.alias("origem_do_mes")(carregado))
+    recalcular_fato_do_mes(refazer_bronze_prata(carregado))
 
 
 agenda_mensal = ScheduleDefinition(
@@ -161,4 +178,13 @@ agenda_mensal = ScheduleDefinition(
     description="Dia 20 de cada mês, 06:00: dentro do SLA de 45 dias após o fim do mês.",
 )
 
-defs = Definitions(jobs=[pipeline_mensal, recarga_mensal], schedules=[agenda_mensal])
+agenda_cdc = ScheduleDefinition(
+    job=capturar_mudancas_job,
+    cron_schedule="0 * * * *",
+    execution_timezone="America/Sao_Paulo",
+    default_status=DefaultScheduleStatus.RUNNING,
+    description="De hora em hora: o lago reflete a origem com no máximo 1 h de atraso.",
+)
+
+defs = Definitions(jobs=[pipeline_mensal, recarga_mensal, capturar_mudancas_job],
+                   schedules=[agenda_mensal, agenda_cdc])
